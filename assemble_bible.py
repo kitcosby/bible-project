@@ -1,6 +1,25 @@
 #!/usr/bin/env python3
-"""Assemble /home/hatch/workspace/bible-project/bible.db from canonical + worker outputs.
-Fails soft: missing worker files are recorded as gaps, the rest still builds.
+"""Build the local SQLite corpus database from canonical and worker outputs.
+
+Inputs are read from the hard-coded `ROOT/worker-out/` tree, with canonical
+book/word CSVs under `worker-out/canon/`. The script creates the initial
+books, words, KJV, YLT, and gloss tables, loads available worker outputs,
+records missing inputs in the in-memory `gaps` list, then writes
+`assembly_report.json` and a deterministic 20-verse `spotcheck.txt`.
+
+IMPORTANT EXECUTION SEMANTICS
+-----------------------------
+This file is a top-level build script, not an import-safe library module.
+There is no `if __name__ == "__main__"` guard: importing it starts the build.
+Before creating the schema it deletes the existing database at `DB` when
+that path exists. It then recreates the SQLite database and overwrites the
+two report files. The input/output root is hard-coded to
+`/home/hatch/workspace/bible-project`; there are no CLI arguments or
+environment-variable overrides in this implementation.
+
+"Fails soft" applies to selected missing worker files: they are recorded as
+gaps and the remaining build continues. It does not mean the build is
+non-destructive or safe to run against an arbitrary existing database.
 """
 import csv, json, os, re, sqlite3, random
 
@@ -19,6 +38,11 @@ def norm_strongs(s):
     return None
 
 def multi_strongs(s):
+    """Parse delimited Strong's references, normalize them, and preserve order.
+
+    Repeated normalized references are emitted once; unparseable tokens are
+    ignored. Delimiters include commas, semicolons, slashes, pipes, and spaces.
+    """
     out = []
     for tok in re.split(r'[;,/|\s]+', str(s or '')):
         n = norm_strongs(tok)
@@ -27,6 +51,7 @@ def multi_strongs(s):
 
 gaps = []
 def gap(msg):
+    """Record a missing-input/build-quality note and print it immediately."""
     gaps.append(msg); print('GAP:', msg)
 
 if os.path.exists(DB): os.remove(DB)
