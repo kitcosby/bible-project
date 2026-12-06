@@ -1081,9 +1081,9 @@ def _read_absolute_regular(path,limit=None):
         fd=os.open(Path(path).name,os.O_RDONLY|os.O_NOFOLLOW,dir_fd=parent)
         st=os.fstat(fd)
         if not stat.S_ISREG(st.st_mode): raise OSError(errno.EINVAL,"not a regular file")
-        if limit is not None and st.st_size>limit: raise OSError(errno.EFBIG,"file exceeds read limit")
         if limit is None: return True
-        if st.st_size>limit: raise OSError(errno.EFBIG,"file exceeds read limit")
+        # A limit bounds how much is read, not how large the file may be:
+        # read only the last `limit` bytes so a growing log stays visible (QA-0006).
         os.lseek(fd,max(0,st.st_size-limit),os.SEEK_SET)
         return os.read(fd,limit)
     except FileNotFoundError: return None if limit is not None else False
