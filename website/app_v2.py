@@ -1629,7 +1629,7 @@ def variants():
                 for r in rows:
                     cells = [r['variant_seq'], r['variant_kind'], r['unpointed'],
                              r['letters'], r['variant_text'], r['convention'],
-                             r['source'], r['witness'], r['variant_type'], r['basis']]
+                             r['source'], ', '.join(r.get('witnesses') or ([r['witness']] if r['witness'] else [])), r['variant_type'], r['basis']]
                     tds = []
                     for i, c in enumerate(cells):
                         val = (html.escape(str(c)) if c is not None else '<i>—</i>')
@@ -1791,10 +1791,19 @@ def word_variant_rows(wid, prefer_letters=None):
         key = (r['variant_kind'], fold_finals(r['letters']),
                fold_finals(r['variant_text']))
         if key not in best:
-            best[key] = r
-        elif (prefer_letters and r['letters'] == prefer_letters
-              and best[key]['letters'] != prefer_letters):
-            best[key] = r
+            selected = dict(r)
+            selected['witnesses'] = [r['witness']] if r['witness'] else []
+            best[key] = selected
+            continue
+        selected = best[key]
+        if r['witness'] and r['witness'] not in selected['witnesses']:
+            selected['witnesses'].append(r['witness'])
+        if (prefer_letters and r['letters'] == prefer_letters
+                and selected['letters'] != prefer_letters):
+            witnesses = selected['witnesses']
+            replacement = dict(r)
+            replacement['witnesses'] = witnesses
+            best[key] = replacement
     return sorted(best.values(), key=lambda r: r['variant_seq'])
 
 _WITNESS_LABELS = {'Syr': 'Syriac (Peshitta)',
@@ -2182,6 +2191,7 @@ def _api_word(w, kjv_wp, ylt_wp, with_variants=True, noun_number=None,
         out['variants'] = [
             {'seq': r['variant_seq'], 'kind': r['variant_kind'],
              'type': r['variant_type'], 'witness': r['witness'],
+             'witnesses': r.get('witnesses') or ([r['witness']] if r['witness'] else []),
              'convention': r['convention'],
              'text': r['variant_text'] or r['unpointed']}
             for r in vrows] if len(vrows) > 1 else []
