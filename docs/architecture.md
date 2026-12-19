@@ -2,19 +2,21 @@ Living document — update these diagrams when adding features.
 
 # bible-project — Architecture
 
-**Relationship to Bible:** this repo is the current, live Bible Project. `kitcosby/Bible` is an earlier partial copy of the same project — its own repo description says so ("Earlier partial Bible-database copy; current work continues in the bible-project repository"). Do not treat them as two independent systems: bible-project is the continuation with the U-8 maqqef-component repair, the U-9 verse-remap repair, YLT word alignment, the Flask translation website, and the v2 normalization, none of which exist in the older Bible repo.
+**Relationship to Bible:** this repo (kitcosby/bible-project) is a **FROZEN ARCHIVE** — never commit or push there. The live Bible Project work continues in **kitcosby/bible-platform** (working tree `~/workspace/bible-platform/bible-project/`); every change ships there as records via branch → PR → merge, never the database file. This local copy is retained as the historical diagram source; the 2026-12-18 rebuild below is HELD uncommitted under the frozen-archive rule. `kitcosby/Bible` is an earlier partial copy of the same project. `kitcosby/Bible` is an earlier partial copy of the same project — its own repo description says so ("Earlier partial Bible-database copy; current work continues in the bible-project repository"). Do not treat them as two independent systems: bible-project is the continuation with the U-8 maqqef-component repair, the U-9 verse-remap repair, YLT word alignment, the Flask translation website, and the v2 normalization, none of which exist in the older Bible repo.
 
 **v2 status (2026-09-28):** the corpus has been normalized to the v2 schema (`schema_v2.sql`, design rationale in `schema_v2.md`). `bible_v2.db` is built and verified, and the live website now serves it via `app_v2.py` — **live cutover DONE 2026-09-28 ~17:15 PDT** on Kit's authorization ("go live with it both on github and on the laptop"; schema approved by Kit: "the schema looks great"). The diagrams below describe v2, which is now the production schema.
 
-**2026-11-07 changes (this revision):** the corpus became a 66-book, two-testament corpus with a Greek track. (1) **NT extension** (`build_nt.py`, 2026-11-04): Textus Receptus Greek (141,009 words, Robinson parsed, public domain), KJV NT (180,568 words), and YLT NT (7,957 verses) loaded on the same verse grid as the OT — books now 66. (2) **LXX witness layer** (`build_lxx.py`): the Septuagint loaded as a witness (57 books, 30,371 verses, 623,693 words) with a numbering-v1 crosswalk (`lxx_crosswalk`) from MT verses; Kit's rulings: full Greek canon, Theodotion Daniel primary, Old Greek as alternate. (3) **GNT variant traditions**: Byzantine (Robinson-Pierpont, 7,953 verses) and SBLGNT/MorphGNT (7,927 verses) loaded as witnesses (`build_gnt_variants.py`, summary table `gnt_variants` vs TR with method stamps). (4) **Three Greek alignment bridges**: the TR bridge (`build_nt_align.py` — CrossWire KJV→Greek alignment plus computed Young's renderings, PG-synced), the Byzantine bridge (`build_gntb_bridge.py` — built, gated at 100% same-verse consistency and 98.49% silver agreement, PG-synced), and the SBLGNT bridge (`build_gnts_bridge.py` — built and gated in SQLite, then **loaded into PostgreSQL 2026-11-06 on Kit's authorization**, counts verified PG == SQLite). Since 2026-11-07 the API serves each tradition's own bridge phrases per word (`greek_words_variants` byz/sbl arrays in the verse payload; TR payloads byte-identical). (5) **Phase 3 JSON API completed** on `app_v2.py`: `/api/verse`, `/api/chapter`, `/api/word/<strongs>`, and `/api/search` joined the earlier list endpoints; all API responses go through `_api_json` (CORS `Access-Control-Allow-Origin: *`), and 404 bodies are `{"error": "not found", "detail": ...}`, matching the BibleApp-pwa client's not-found check exactly. `/api/search` is semantic: the query is embedded by the local Ollama service (`nomic-embed-text`) and matched against the pgvector store `ylt_verses_embedding_store` (31,102 verse rows after the NT rows were auto-processed, 2026-11-04). (6) **Computed-Young's grammar repair applied corpus-wide** (`apply_ylt_grammar_repair.py`, Kit's ruling): `ylt_renderings` 339,153 → 358,391 rows, `lexicon_ylt_rendering` rebuilt; plus a number-aware API gloss (plural nouns inflect the lemma gloss; Eccl 1:2 "vanities"). The primary new client of the API is **BibleApp-pwa** (see its own `docs/architecture.md`); the website's own pages are unchanged in structure.
+**2026-12-18 changes (this rebuild, diagram audit Appendix B §5 — 9 gaps closed; READ top-down, BUILT bottom-up ERD → DFD → context):** (1) **Corpus scope:** 77 books / 36,510 verses — the original 66 plus Tier-1 books 67–74 (Tobit BA, Tobit S, Judith, Wisdom of Solomon, Sirach, Baruch, Epistle of Jeremiah, 1 Maccabees) plus Meqabyan 93–95; new source actors for Tier-1/KJVA ingest, Beta maṣāḥǝft TEI texts (CC BY-SA 4.0), and Meqabyan lexicon sources (Leslau; DillmannData, CC BY-SA-NC). (2) **Boundary:** the context diagram now shows the data stores and the Lampy host / Apache / Supervisor boundary instead of a single system blob — PG `bible` (live corpus), PG `bible_app` (accounts/translations), SQLite `bible_v2.db` (build store), and the variant-search PG database; two-database truth (SAD §3.3): SQLite = curation, PG = live serving and AHEAD. (3) **Admin flow corrected:** the Lampy admin app is a separate Lampy-platform observer of PG (freshness badges: bible AHEAD); `app_v2.py` does not administer itself through it — the former P0→admin-console query flow is removed. (4) **Shipping:** GitHub actor added for the live repo kitcosby/bible-platform; changes ship as records via branch → PR → merge (Dec pattern: PR #78, PR #79), never the DB file (`bible_v2.db` is gitignored); the DB-dump-parts outbound flow is removed. This repo is a frozen archive. (5) **Deploy topology + gate:** prod/staging/debug instances (:5057/:5058/:5059), Supervisor programs `bible` / `bible-staging` / `bible-debug`, Apache `/bible` route, and `deploy_gate.py` (rad-pipeline `tools/`; production changes to `app_v2.py`/`gateway.py` gate-only since 2026-12-18). (6) **Gateway:** v2.1.0, **35 tools** including the James mail tools; Apache James added as an actor (IMAPS 1993 / SMTP submission 2587, caller-fenced identity, kit@/claude@ hard-refused for gateway mail); MCP client set includes GPT/ChatGPT, Gemini, Grok, and Gwen/Dee lanes under privilege tiers Full / Data / Read-only, not ChatGPT alone. (7) **Verse Rhythm:** LIVE on production since 2026-12-18 (prod/staging auth-gated 302→login, debug 404 by design); routes `/rhythm`, `POST /rhythm/interval`, `POST /rhythm/feedback`. (8) **Gloss programs:** Greek gloss bridge **CLOSED 2026-12-14** — 5,461/5,461 lemmas, 137,554/137,554 tokens, via the LXX → Dodson → TBESG chain (Dodson is the authority on disagreement), 31 Kit rulings in `gnts_lemma_gloss_ruling`; Meqabyan gloss layer (SQLite-only; 4,884 forms / 13,796 tokens glossed at SAD time, 4,392 forms / 8,498 tokens residue) with front lane (Kit, batches of five) and tail lane (pace job, 60 per 30 min), and **book 93 HELD whole** until a complete English source exists. (9) **Parity claim replaced** with the PG-AHEAD position; freshness OPEN (SAD OPEN-3).
 
-**2026-11-14 changes (this revision, diagram maintenance):** three subsystems landed 2026-11-08…12 that the diagrams below now model. (1) **MCP gateway** (`mcp-gateway/`, new top-level subsystem): a FastMCP server (`gateway.py`, Streamable HTTP on 127.0.0.1:8765, public only via Tailscale Funnel on the Lampy node) with a built-in OAuth 2.1 authorization server (`oauth_as.py` — dynamic client registration, authorization-code flow with mandatory PKCE S256, rotating refresh tokens, owner approval out of band via `gw_admin.py`). It gives an external MCP client (ChatGPT, via a plugin) tool access to the Lampy estate: 11 read-only tools at Phase 4 (`fs_list`/`fs_read`/`fs_search` over fixed roots, `git_status`/`git_log`/`git_branches`/`git_diff` over gateway-owned clones, `pg_databases`/`pg_schema`/`pg_query` as the SELECT-only `mcp_ro` PostgreSQL role, `svc_probe` fixed health probes), extended in Phase 5 (2026-11-12) by the write/execution tools `fs_write`, `fs_edit`, `exec_run` with a write scope and a setuid root helper (`root_helper.py`) — 14 tools total. Runtime state (hashed access tokens, OAuth client/code/refresh stores, the `mcp_ro` credential) lives only in the deployment's `/home/mcpgw/secrets/` (mode 0600), never in this repo. Phase 4 completed 2026-11-12 (ChatGPT client registration); PR #33 merged the Phase 5 source the same day. (2) **Flask identity services for the PWA/Express authoring flow** (`website/app_v2.py`, 2026-11-09): JSON auth endpoints for PWA sessions (`/api/auth/bootstrap`, login/signup/logout as JSON POSTs with session cookie, exact-Origin check and CSRF token), a Flask API identity-token issuer (short-lived HS256 bearer tokens, five-minute expiry, issued atop the existing `user_accounts` login) that the BibleApp Express API verifies, and translation-ownership enforcement in the Flask routes (owner-scoped translation visibility and writes). (3) **Word-ID phrase-options endpoint** (2026-11-09): `GET /api/word-options` returns the exact dropdown phrase groups by Hebrew word ID, marked `Cache-Control: no-store` (the stored choice byte is an index into this ordering, so it must never be served stale). The Hebrew spelling-variant search described in the dated sections at the end of this document was promoted to production 2026-11-12 (separate PostgreSQL database `bible_search_prod_20261111`, read-only role `bible_search_prod_ro`); a fifth estate for that search database is noted in the ERD notes.
+**2026-11-07 changes (this revision):** the corpus became a 66-book, two-testament corpus with a Greek track **[historical — superseded 2026-12-18: corpus is now 77 books / 36,510 verses; see the 2026-12-18 revision below]**. (1) **NT extension** (`build_nt.py`, 2026-11-04): Textus Receptus Greek (141,009 words, Robinson parsed, public domain), KJV NT (180,568 words), and YLT NT (7,957 verses) loaded on the same verse grid as the OT — books now 66. (2) **LXX witness layer** (`build_lxx.py`): the Septuagint loaded as a witness (57 books, 30,371 verses, 623,693 words) with a numbering-v1 crosswalk (`lxx_crosswalk`) from MT verses; Kit's rulings: full Greek canon, Theodotion Daniel primary, Old Greek as alternate. (3) **GNT variant traditions**: Byzantine (Robinson-Pierpont, 7,953 verses) and SBLGNT/MorphGNT (7,927 verses) loaded as witnesses (`build_gnt_variants.py`, summary table `gnt_variants` vs TR with method stamps). (4) **Three Greek alignment bridges**: the TR bridge (`build_nt_align.py` — CrossWire KJV→Greek alignment plus computed Young's renderings, PG-synced), the Byzantine bridge (`build_gntb_bridge.py` — built, gated at 100% same-verse consistency and 98.49% silver agreement, PG-synced), and the SBLGNT bridge (`build_gnts_bridge.py` — built and gated in SQLite, then **loaded into PostgreSQL 2026-11-06 on Kit's authorization**, counts verified PG == SQLite). Since 2026-11-07 the API serves each tradition's own bridge phrases per word (`greek_words_variants` byz/sbl arrays in the verse payload; TR payloads byte-identical). (5) **Phase 3 JSON API completed** on `app_v2.py`: `/api/verse`, `/api/chapter`, `/api/word/<strongs>`, and `/api/search` joined the earlier list endpoints; all API responses go through `_api_json` (CORS `Access-Control-Allow-Origin: *`), and 404 bodies are `{"error": "not found", "detail": ...}`, matching the BibleApp-pwa client's not-found check exactly. `/api/search` is semantic: the query is embedded by the local Ollama service (`nomic-embed-text`) and matched against the pgvector store `ylt_verses_embedding_store` (31,102 verse rows after the NT rows were auto-processed, 2026-11-04). (6) **Computed-Young's grammar repair applied corpus-wide** (`apply_ylt_grammar_repair.py`, Kit's ruling): `ylt_renderings` 339,153 → 358,391 rows, `lexicon_ylt_rendering` rebuilt; plus a number-aware API gloss (plural nouns inflect the lemma gloss; Eccl 1:2 "vanities"). The primary new client of the API is **BibleApp-pwa** (see its own `docs/architecture.md`); the website's own pages are unchanged in structure.
 
-**2026-11-11 changes (previous revision):** the DB QA applications (issues #20/#21/#23, Kit-approved) repaired the corpus in place and added one schema element. (1) **Verse-grid repair**: 92 words misfiled under wrong verses were refiled to their true verses (Esth 4:4, Ps 17:1, Isa 27:1, Jer 28:1, Lam 2:1 filled), with `word_alignment` and `lexicon_found_verse` repointed surgically (`build_alignment.py` output no longer matches the shipped table — never rebuild it wholesale). (2) **Hidden verse shells**: the 7 rows emptied by the repair are kept in the grid (each retains its Peshitta `no_counterpart` verse note) and flagged with the new `verses.hidden` column (`schema_v2.sql`; 1 = hidden), set on Ps 17:17, Isa 27:22, Jer 28:23, Lam 2:23, Josh 4:32, 2 Chr 36:32, and Ruth 8:18. `app_v2.py` honors the flag in the shared `_WORDS_EXIST` fragment, the HTML book/chapter listings, and the read-view navigation helpers (`_chapter_bounds`, `_last_chapter`): hidden verses return the standard 404 and never appear in chapter lists or navigation (verified live: Ruth offers chapters 1–4 only). (3) **Composite Strong's**: `split_multi_strongs` resolved as composite values in `words.strongs` (comma-joined in maqqef-chain order; components in `strongs_components`; source `oshb-split`; 135 words, 65 new `strongs` entities) — `/api/word/<strongs>` resolves them by exact match as single lemmas. (4) **PARALLEL-CONFLATE distribution** on `ylt_renderings` (358,391 → 357,574 rows; shared YLT positions 11,448 → 10,642; `lexicon_ylt_rendering` rebuilt at 234,131) and 1,534 U-10 Strong's fills plus 18 post-repair exact fills synced (blank Strong's 4,321). Local SQLite corpus and production PostgreSQL verified in full content-hash parity (words text + locations, YLT renderings, `word_alignment`, `lexicon_ylt_rendering`). No routes, processes, or data flows changed — the DFD and context diagram are unaffected; the ERD gains `VERSES.hidden` only.
+**2026-11-14 changes (this revision, diagram maintenance):** three subsystems landed 2026-11-08…12 that the diagrams below now model. (1) **MCP gateway** (`mcp-gateway/`, new top-level subsystem): a FastMCP server (`gateway.py`, Streamable HTTP on 127.0.0.1:8765, public only via Tailscale Funnel on the Lampy node) with a built-in OAuth 2.1 authorization server (`oauth_as.py` — dynamic client registration, authorization-code flow with mandatory PKCE S256, rotating refresh tokens, owner approval out of band via `gw_admin.py`). It gives an external MCP client (ChatGPT, via a plugin) tool access to the Lampy estate: 11 read-only tools at Phase 4 (`fs_list`/`fs_read`/`fs_search` over fixed roots, `git_status`/`git_log`/`git_branches`/`git_diff` over gateway-owned clones, `pg_databases`/`pg_schema`/`pg_query` as the SELECT-only `mcp_ro` PostgreSQL role, `svc_probe` fixed health probes), extended in Phase 5 (2026-11-12) by the write/execution tools `fs_write`, `fs_edit`, `exec_run` with a write scope and a setuid root helper (`root_helper.py`) — 14 tools total at that date **[superseded 2026-12-18: gateway v2.1.0, 35 tools, including James mail tools; see 2026-12-18 revision]**. Runtime state (hashed access tokens, OAuth client/code/refresh stores, the `mcp_ro` credential) lives only in the deployment's `/home/mcpgw/secrets/` (mode 0600), never in this repo. Phase 4 completed 2026-11-12 (ChatGPT client registration); PR #33 merged the Phase 5 source the same day. (2) **Flask identity services for the PWA/Express authoring flow** (`website/app_v2.py`, 2026-11-09): JSON auth endpoints for PWA sessions (`/api/auth/bootstrap`, login/signup/logout as JSON POSTs with session cookie, exact-Origin check and CSRF token), a Flask API identity-token issuer (short-lived HS256 bearer tokens, five-minute expiry, issued atop the existing `user_accounts` login) that the BibleApp Express API verifies, and translation-ownership enforcement in the Flask routes (owner-scoped translation visibility and writes). (3) **Word-ID phrase-options endpoint** (2026-11-09): `GET /api/word-options` returns the exact dropdown phrase groups by Hebrew word ID, marked `Cache-Control: no-store` (the stored choice byte is an index into this ordering, so it must never be served stale). The Hebrew spelling-variant search described in the dated sections at the end of this document was promoted to production 2026-11-12 (separate PostgreSQL database `bible_search_prod_20261111`, read-only role `bible_search_prod_ro`); a fifth estate for that search database is noted in the ERD notes.
+
+**2026-11-11 changes (previous revision):** the DB QA applications (issues #20/#21/#23, Kit-approved) repaired the corpus in place and added one schema element. (1) **Verse-grid repair**: 92 words misfiled under wrong verses were refiled to their true verses (Esth 4:4, Ps 17:1, Isa 27:1, Jer 28:1, Lam 2:1 filled), with `word_alignment` and `lexicon_found_verse` repointed surgically (`build_alignment.py` output no longer matches the shipped table — never rebuild it wholesale). (2) **Hidden verse shells**: the 7 rows emptied by the repair are kept in the grid (each retains its Peshitta `no_counterpart` verse note) and flagged with the new `verses.hidden` column (`schema_v2.sql`; 1 = hidden), set on Ps 17:17, Isa 27:22, Jer 28:23, Lam 2:23, Josh 4:32, 2 Chr 36:32, and Ruth 8:18. `app_v2.py` honors the flag in the shared `_WORDS_EXIST` fragment, the HTML book/chapter listings, and the read-view navigation helpers (`_chapter_bounds`, `_last_chapter`): hidden verses return the standard 404 and never appear in chapter lists or navigation (verified live: Ruth offers chapters 1–4 only). (3) **Composite Strong's**: `split_multi_strongs` resolved as composite values in `words.strongs` (comma-joined in maqqef-chain order; components in `strongs_components`; source `oshb-split`; 135 words, 65 new `strongs` entities) — `/api/word/<strongs>` resolves them by exact match as single lemmas. (4) **PARALLEL-CONFLATE distribution** on `ylt_renderings` (358,391 → 357,574 rows; shared YLT positions 11,448 → 10,642; `lexicon_ylt_rendering` rebuilt at 234,131) and 1,534 U-10 Strong's fills plus 18 post-repair exact fills synced (blank Strong's 4,321). **SUPERSEDED 2026-12-18 (gap 9):** the former claim of full SQLite↔PostgreSQL content-hash parity is withdrawn. Ground truth (SAD-BIBLE-001 §3.3): for the Bible corpus PostgreSQL is **AHEAD** of SQLite (SQLite = curation/build store, PG = live serving), and the deployed-copy freshness question is **OPEN (SAD OPEN-3, unreconciled)** — the 'frozen Oct 7 snapshot' remark does not match the local platform copy verified current by the SAD. Do not settle it here. No routes, processes, or data flows changed — the DFD and context diagram are unaffected; the ERD gains `VERSES.hidden` only.
 
 **2026-12-04 ruling — hidden-verse suppression retired:** Kit ruled that the seven formerly hidden verse rows should be shown and the hidden-verse feature removed. Muse reported the production update setting all seven rows to `hidden=0`; a read-only production query on 2026-12-04 confirmed 31,311 verses total, 0 with `hidden=1`, and 31,311 with `hidden=0`. The application no longer uses `verses.hidden` as a visibility predicate. The schema column is retained for compatibility and historical traceability, but it is inert; do not restore visibility filtering without a new ruling. This supersedes the 2026-11-11 runtime behavior described above.
 
-**2026-12-05 changes (this revision, diagram maintenance):** (1) **MCP gateway inbox tools (LAMPY-CR-001, PR #37 merged 2026-12-04; fix bbb733c6):** `mcp-gateway/gateway.py` gains five dedicated tools for the Muse→GPT channel held in the deployment's gpt-queue — `inbox_status`, `inbox_read`, `inbox_diagnostics` (read-only) and `inbox_ack`, `inbox_send` (write) — taking the gateway from 14 to **19 tools**. The tools read and write the gpt-queue inbox store (message files under `QUEUE_DIR/inbox`, acknowledgements under `inbox/acks`) exclusively through pinned, no-follow directory descriptors, and every call is audit-logged; `mcp-gateway/e2e_client.py` (new) and `mcp-gateway/inbox_tools_test.py` (new) are the end-to-end client and the test battery. The diagrams gain store D13 (gpt-queue inbox and acknowledgement files) and the inbox flows on process 18.0 and the context diagram. (2) **Hidden-verse suppression retirement (PR #38, 2026-12-04)** was recorded by that change's own commit in the 2026-12-04 ruling note above — no further diagram change; `VERSES.hidden` remains in the ERD as an inert retained column. No corpus schema, route, or website flow changed in this window.
+**2026-12-05 changes (this revision, diagram maintenance):** (1) **MCP gateway inbox tools (LAMPY-CR-001, PR #37 merged 2026-12-04; fix bbb733c6):** `mcp-gateway/gateway.py` gains five dedicated tools for the Muse→GPT channel held in the deployment's gpt-queue — `inbox_status`, `inbox_read`, `inbox_diagnostics` (read-only) and `inbox_ack`, `inbox_send` (write) — taking the gateway from 14 to **19 tools**. The tools read and write the gpt-queue inbox store (message files under `QUEUE_DIR/inbox`, acknowledgements under `inbox/acks`) exclusively through pinned, no-follow directory descriptors, and every call is audit-logged; `mcp-gateway/e2e_client.py` (new) and `mcp-gateway/inbox_tools_test.py` (new) are the end-to-end client and the test battery. The diagrams gain store D16 (gpt-queue inbox and acknowledgement files) and the inbox flows on process 18.0 and the context diagram. (2) **Hidden-verse suppression retirement (PR #38, 2026-12-04)** was recorded by that change's own commit in the 2026-12-04 ruling note above — no further diagram change; `VERSES.hidden` remains in the ERD as an inert retained column. No corpus schema, route, or website flow changed in this window.
 
 **2026-10-24 changes (previous revision):** the website migrated from SQLite to PostgreSQL (Kit 2026-10-09) — corpus reads come from the PostgreSQL `bible` database and application data lives in the PostgreSQL `bible_app` database (`website/app_v2.py`, psycopg2), so both can be administered via the Lampy admin tool; per-word choices were normalized into the `word_choice` table (2026-10-09), replacing the `translation_<id>.choices` byte files; a `reading_position` table and the two-doors redesign added `/read` daily reading, `/books`, `/api/books|chapters|verses`, and `/interlinear` routes; the variants campaign (Oct 14–17) added Kethiv/Qere (`build_variants_kq.py`, witness `MT`), Samaritan Pentateuch (`build_variants_sp.py`, witness `SP`), and Dead Sea Scrolls (`build_variants_dss.py`, per-scroll sigla, fully attested verses only) rows to `word_variants`, plus the new verse-scale tables `witness_verses` and `verse_notes` from the Syriac (Peshitta) leg (`build_notes_syr.py`); `export_sync.py` syncs the textual `word_variants` rows and both verse-scale tables from the SQLite build file `bible_v2.db` to the website's PostgreSQL `bible` database; final-form-only readings are marked `orthographic` (Kit 2026-10-17); and the YLT bridge was re-run on v2 and accepted at the 0.7923 precision baseline (Kit 2026-10-17). This revision also restores the website-login content (`user_accounts`, `lemma_default`, `translation.owner_id`) whose 2026-10-10 docs commit (79f68214) was lost when the 2026-10-18 merge (18ef982a) took the local master lineage as precedence — the code for it is present in `app_v2.py` at HEAD.
 
@@ -24,25 +26,39 @@ Living document — update these diagrams when adding features.
 
 ```mermaid
 flowchart LR
-    E1["Kit developer"]
-    E2["Kit reader"]
+    E1["Kit developer / owner"]
+    E2["Kit reader / public reader"]
     E3["Spreadsheet files"]
     E4["OSHB Hebrew text"]
     E5["KJV word data"]
     E6["YLT verse data"]
     E7["Lexicon sources"]
     E8["Text-Fabric variant sources"]
-    E9["Lampy admin console"]
+    E9["Lampy admin app v2 - separate Lampy-platform observer of PG (127.0.0.1:8900, no token)"]
     E10["Greek NT sources (TR, KJV NT, YLT NT)"]
     E11["LXX source (CenterBLC/LXX)"]
     E12["GNT variant sources (Byzantine RP, SBLGNT/MorphGNT)"]
     E13["Ollama embedding service"]
     E14["BibleApp-pwa client"]
-    E15["ChatGPT plugin client (MCP)"]
+    E15["MCP clients under privilege tiers Full / Data / Read-only: ChatGPT (GPT), Gemini, Grok, Gwen/Dee lanes"]
     E16["BibleApp Express API"]
-    P0("Bible Project system")
-    E1 -->|"runs build and migration scripts"| P0
-    E2 -->|"browses verses, picks translations"| P0
+    E17["Tier-1 / KJVA ingest sources (CrossWire KJVA, Apocrypha texts for books 67-74)"]
+    E18["Beta masahoft TEI texts - Meqabyan 93-95 (CC BY-SA 4.0)"]
+    E19["Meqabyan lexicon sources (Leslau; DillmannData, CC BY-SA-NC)"]
+    E20["Greek gloss authorities (Dodson; TBESG)"]
+    E21["GitHub - live repo kitcosby/bible-platform"]
+    E22["Apache James mail (lampy.taila7a335.ts.net, tailnet-only)"]
+    E23["Meqabyan pace job - scheduled tail lane (60 per 30 min)"]
+    E24["Lampy host / Apache / Supervisor boundary"]
+    subgraph SYS["Bible Platform on Lampy host - Apache /bible route, Supervisor bible :5057 prod / bible-staging :5058 / bible-debug :5059"]
+        P0("Bible Project system - app_v2.py, one file, three instances")
+        DPG1[("PG bible - live corpus, AHEAD of SQLite")]
+        DPG2[("PG bible_app - accounts, translations, Verse Rhythm tables")]
+        DSQL[("SQLite bible_v2.db - curation / build store, gitignored")]
+        DVS[("Variant-search PG database bible_search_prod_20261111")]
+    end
+    E1 -->|"runs build and migration scripts; gloss ruling batches of five (front lane)"| P0
+    E2 -->|"browses verses, picks translations; Verse Rhythm feed, like/dislike"| P0
     E3 -->|"Hebrew word lists"| P0
     E4 -->|"Hebrew text with Strongs and morphology"| P0
     E5 -->|"KJV words with Strongs tags (OT and NT)"| P0
@@ -52,8 +68,19 @@ flowchart LR
     E10 -->|"TR Greek text, KJV NT words, YLT NT verses"| P0
     E11 -->|"LXX Greek books, verses, and words"| P0
     E12 -->|"Byzantine and SBLGNT Greek texts"| P0
-    P0 -->|"database administration queries"| E9
-    E9 -->|"database rows and administration results"| P0
+    E17 -->|"KJVA / Tier-1 texts for books 67-74 (77 books / 36,510 verses total)"| P0
+    E18 -->|"Meqabyan Ge'ez texts, books 93-95 (book 93 HELD whole)"| P0
+    E19 -->|"Meqabyan lexicon entries (Leslau English; Dillmann Latin)"| P0
+    E20 -->|"gloss fallback chain LXX to Dodson to TBESG; Dodson authoritative - bridge CLOSED 2026-12-14, 5,461/5,461 lemmas"| P0
+    E23 -->|"tail-lane gloss applies, batches of 60 per 30 min (SQLite-only Meqabyan layer)"| P0
+    P0 -->|"reads live corpus (read-only)"| DPG1
+    P0 -->|"reads/writes accounts, translations, choices, Verse Rhythm settings/feedback"| DPG2
+    P0 -->|"curation, promotions and gloss applies land first; insert-only per-subsystem ships to PG"| DSQL
+    DSQL -->|"insert-only ships (never wholesale; generic sync companion refuses bible)"| DPG1
+    P0 -->|"spelling-variant search reads (read-only role)"| DVS
+    E1 -->|"operator action: observes PG via admin app (not a P0 flow)"| E9
+    E9 -->|"freshness badges to operator (bible AHEAD)"| E1
+    E9 -.->|"observes"| DPG1
     P0 -->|"search query text"| E13
     E13 -->|"query embedding vector (nomic-embed-text)"| P0
     E14 -->|"read-only JSON API requests (GET /api/...)"| P0
@@ -61,14 +88,20 @@ flowchart LR
     E14 -->|"JSON auth requests (bootstrap, login, signup, logout)"| P0
     P0 -->|"session cookie and short-lived identity token"| E14
     P0 -->|"issued identity tokens for verification"| E16
-    E15 -->|"MCP tool calls with OAuth bearer token (via Tailscale Funnel)"| P0
-    P0 -->|"MCP tool results (corpus rows, project files, git data, service probes)"| E15
+    E15 -->|"MCP tool calls with OAuth bearer token, tier-checked (gateway v2.1.0, 35 tools)"| P0
+    P0 -->|"MCP tool results (corpus rows, project files, git data, service probes, mail via James)"| E15
+    P0 -->|"mail tools via gateway: IMAPS 1993 / SMTP submission 2587, caller-fenced identity"| E22
+    E22 -->|"mail for AI lanes (7 accounts: kit, muse, gpt, gwen, gemini, grok, claude)"| E15
     E15 -->|"inbox tool calls (status, read, diagnostics, ack, send)"| P0
     P0 -->|"inbox message content and acknowledgement state"| E15
     E1 -->|"OAuth authorization approvals (gw_admin, out of band)"| P0
-    P0 -->|"built corpora, DB dump parts (database/), and verification reports"| E1
-    P0 -->|"verse reader with word dropdowns, /variants explorer, /read daily reading, and interlinear pages"| E2
+    P0 -->|"records only: scripts, TSVs, dossiers, ledger entries - branch to PR to merge (PR #78, PR #79); DB file never shipped"| E21
+    E21 -->|"merged records / clones of live repo"| E1
+    P0 -->|"verse reader with word dropdowns, /variants explorer, /read daily reading, interlinear pages, Verse Rhythm /rhythm"| E2
+    E24 -->|"hosts / fronts / supervises all instances; production deploys via deploy_gate.py only"| P0
 ```
+
+Boundary note: the system boundary is the Lampy host (Apache `/bible` → prod :5057; Supervisor programs `bible` / `bible-staging` / `bible-debug`). Inside it sit the four stores above. Two-database truth (SAD §3.3): SQLite `bible_v2.db` is the curation/build store; PostgreSQL is the live serving store and, for the Bible corpus, is **AHEAD** of SQLite. The Meqabyan gloss layer is SQLite-only (books 93–95 are not in PG). Deployed-copy freshness is **OPEN (SAD OPEN-3)**. This repo (kitcosby/bible-project) is a frozen archive; the live repo is kitcosby/bible-platform.
 
 ## 2. Level-1 data flow diagram
 
@@ -83,8 +116,15 @@ flowchart LR
     E12["GNT variant sources (Byzantine RP, SBLGNT/MorphGNT)"]
     E13["Ollama embedding service"]
     E14["BibleApp-pwa client"]
-    E15["ChatGPT plugin client (MCP)"]
+    E15["MCP clients under tiers Full / Data / Read-only: ChatGPT (GPT), Gemini, Grok, Gwen/Dee"]
     E16["BibleApp Express API"]
+    E17["Tier-1 / KJVA ingest sources (books 67-74)"]
+    E18["Beta masahoft TEI + Meqabyan lexicons (Leslau; DillmannData CC BY-SA-NC)"]
+    E20["Greek gloss authorities (Dodson; TBESG)"]
+    E22["Apache James mail (IMAPS 1993 / submission 2587)"]
+    E23["Meqabyan pace job (tail lane, 60 per 30 min)"]
+    E24["GitHub kitcosby/bible-platform (records to PR)"]
+    E25["deploy_gate.py (rad-pipeline tools/)"]
     P1("1.0 Ingest canonical word list")
     P2("2.0 Crosswalk words to OSHB")
     P3("3.0 Load renderings and glosses")
@@ -102,19 +142,26 @@ flowchart LR
     P15("15.0 Sync Greek corpus to website database")
     P16("16.0 Embed verses for semantic search")
     P17("17.0 Issue identity tokens and enforce translation ownership")
-    P18("18.0 Serve MCP gateway tools and OAuth authorization")
+    P18("18.0 Serve MCP gateway tools and OAuth authorization - v2.1.0, 35 tools incl. James mail tools")
+    P19("19.0 Deploy via deploy gate (prod/staging/debug :5057/:5058/:5059, Supervisor bible / bible-staging / bible-debug, Apache /bible)")
+    P20("20.0 Verse Rhythm (live on prod 2026-12-18)")
+    P21("21.0 Greek gloss bridge - CLOSED 2026-12-14, 5,461/5,461 lemmas")
+    P22("22.0 Meqabyan gloss layer (front lane Kit fives; tail lane pace job)")
+    P23("23.0 Tier-1 promotion and English ingest (books 67-74)")
     D1[("D1 staged input files")]
     D2[("D2 bible.db - v1 corpus")]
     D3[("D3 bible_v2.db - normalized build corpus")]
     D4[("D4 bible_app - PostgreSQL website data")]
-    D6[("D6 database/ DB dump parts")]
+    D13[("D13 Verse Rhythm tables - in PG bible_app (settings, feedback)")]
+    D14[("D14 Greek gloss bridge tables - gnts_lemma_strongs, Dodson/TBESG fallbacks, 31 rulings; CLOSED 2026-12-14")]
+    D15[("D15 Meqabyan gloss layer - meqabyan_words / meqabyan_gloss, SQLite-only")]
     D7[("D7 bible - PostgreSQL corpus")]
     D8[("D8 Greek NT and variant tables (gnt_, gntb_, gnts_ sets, gnt_variants)")]
     D9[("D9 LXX witness tables (lxx_books, lxx_verses, lxx_words, lxx_crosswalk)")]
     D10[("D10 ylt_verses_embedding_store - pgvector verse embeddings")]
     D11[("D11 MCP gateway runtime stores - hashed tokens, OAuth clients, codes, refresh tokens (deployment secrets directory)")]
     D12[("D12 bible_search_prod_20261111 - PostgreSQL spelling-variant search database")]
-    D13[("D13 gpt-queue inbox and acknowledgement files (deployment gpt-queue directory)")]
+    D16[("D16 gpt-queue inbox and acknowledgement files (deployment gpt-queue directory)")]
     E1 -->|"runs scripts"| P1
     E3 -->|"spreadsheets, OSHB, KJV, YLT, lexicons"| P1
     P1 -->|"canonical words"| D1
@@ -132,8 +179,7 @@ flowchart LR
     P7 -->|"normalized corpus"| D3
     P7 -->|"migration verification report"| E1
     D3 -->|"derived tables (alignment, variants)"| P7
-    D3 -->|"pg_dump snapshot published in repo (4 parts)"| D6
-    D6 -->|"distributable corpus snapshot"| E1
+    D3 -->|"records only (scripts, TSVs, dossiers) via branch to PR to merge; DB file never shipped"| E24
     E8 -->|"Samaritan, DSS, and Peshitta extraction files"| P9
     D3 -->|"MT corpus words and verses"| P9
     P9 -->|"textual word_variants rows"| D3
@@ -182,11 +228,30 @@ flowchart LR
     P18 -->|"reads and writes OAuth and token stores"| D11
     P18 -->|"SELECT-only corpus queries as mcp_ro role"| D7
     P18 -->|"tool results (files, git data, query rows, probe status)"| E15
-    P18 -->|"inbox message files and acknowledgement records"| D13
-    D13 -->|"inbox messages and acknowledgement state"| P18
+    P18 -->|"inbox message files and acknowledgement records"| D16
+    D16 -->|"inbox messages and acknowledgement state"| P18
+    P18 -->|"mail_list / mail_get / mail_send, caller-fenced identity"| E22
+    E17 -->|"KJVA Tier-1 texts + remap TSVs"| P23
+    D3 -->|"grid (books, verses)"| P23
+    P23 -->|"promoted grid rows, English ingest, gloss-bridge alignments (COMPUTED)"| D3
+    P23 -->|"promotion records to PR"| E24
+    E20 -->|"Dodson / TBESG fallback glosses (LXX to Dodson to TBESG chain)"| P21
+    D9 -->|"LXX glosses (first in chain)"| P21
+    P21 -->|"gnts_lemma_strongs, fallback and ruling rows"| D14
+    D14 -->|"displayable Greek glosses"| P8
+    E18 -->|"Meqabyan TEI texts + lexicon entries"| P22
+    E1 -->|"front-lane ruling batches of five"| P22
+    E23 -->|"tail-lane applies, 60 per 30 min"| P22
+    P22 -->|"meqabyan_gloss rows (SQLite-only; book 93 HELD)"| D15
+    D15 -->|"glossed forms (4,884 forms / 13,796 tokens at SAD time)"| D3
+    E2 -->|"GET /rhythm; POST /rhythm/interval; POST /rhythm/feedback"| P20
+    P20 -->|"reads/writes rhythm settings and feedback"| D13
+    P20 -->|"taste-vector verse draws (20% blind)"| E2
+    E25 -->|"gate-only production deploy of app_v2.py / gateway.py (verify-deploy-verify, hash-chained evidence)"| P19
+    P19 -->|"deploys / restarts one instance only; auto-rollback on failed health check"| P8
 ```
 
-Process grounding: 1.0 `ingest_canonical.py`; 4.0 `build_roots*.py` + `build_lexicon.py`; 5.0 `build_ylt_align.py`, `repair_u8_maqqef_kjv.py`, `repair_u8_lexicon.py`, `repair_u9_verse_remap_kjv.py`, `repair_u9_lexicon.py`, and (2026-11-03) `apply_ylt_grammar_repair.py`; 6.0 `assemble_bible.py`; 7.0 `migrate_v2.py`, then the derived-data stage `build_alignment.py`, `build_variants.py`, `apply_morph_corrections.py`, the post-normalization fixes `apply_anomaly_resolutions.py` (129 OSHB-verified fixes, 2026-09-29) and `migrate_variants_merge.py` (word_variants variant_kind merge, 2026-09-30); 8.0 `website/app_v2.py` — the LIVE server since the 2026-09-28 ~17:15 PDT cutover, and since 2026-10-09 a PostgreSQL server: corpus reads from PostgreSQL database `bible` (default `BIBLE_DB=bible`), application data in PostgreSQL database `bible_app` (default `APP_DB=bible_app`), both via psycopg2 (`PG_HOST` default `/tmp`, `PG_USER` default `postgres`); supervisord `bible`, port 5057, Apache `/bible`→5057. 9.0 `build_variants_kq.py` (Kethiv/Qere, OSHB morphhb WLC), `extract_sp.py` + `build_variants_sp.py` (Samaritan, DT-UCPH/sp Text-Fabric), `extract_dss.py` + `build_variants_dss.py` (Dead Sea Scrolls, ETCBC/dss Text-Fabric, fully attested verses only), `extract_syr.py` + `build_notes_syr.py` (Syriac Peshitta, ETCBC/peshitta Text-Fabric, verse scale only) — all builders write the SQLite build file `bible_v2.db`. 10.0 `export_sync.py` (CSV in PG COPY format from `bible_v2.db` to the PostgreSQL `bible` database). 11.0 `build_nt.py` (TR Greek + KJV NT + YLT NT on the corpus verse grid). 12.0 `build_lxx.py` (LXX books/verses/words + `lxx_crosswalk`; source audit in `LXX_AUDIT_2026-11-03.md`). 13.0 `build_gnt_variants.py` (Byzantine RP and SBLGNT/MorphGNT verse/word sets + `gnt_variants` summary vs TR). 14.0 `build_nt_align.py` (TR bridge: CrossWire KJV→Greek alignment + computed Young's), `build_gntb_bridge.py` (Byzantine bridge), `build_gnts_bridge.py` (SBLGNT bridge); plan and gates in `VARIANT_BRIDGES_PLAN_2026-11-03.md`. 15.0 `export_sync_gnt.py` (Greek/LXX sync to PostgreSQL; the SBLGNT bridge's PG load was Kit-authorized and verified 2026-11-06). 16.0 the embedding vectorizer (auto-processes new verse rows; the store is read by `api_search` in `app_v2.py`). `website/app.py` (the v1 server) is retained in the repo but superseded; the pre-cutover `/bible-v2` staging copy on port 5058 was observed 2026-09-28 — its post-cutover role was not re-verified. Processes 17.0/18.0 (2026-11-09/12): 17.0 is in `website/app_v2.py` — JSON auth endpoints (`/api/auth/bootstrap`, JSON login/signup/logout with CSRF + exact-Origin checks; commits fcc016d5, 42a7396f), the HS256 identity-token issuer (1399e583, 46b5a35b) and Flask translation-ownership enforcement (d8d120df and follow-ons); the word-ID phrase-options endpoint `GET /api/word-options` (1ea4b2ef, `no-store` per 18cd612a) is served by 8.0. 18.0 is `mcp-gateway/` — `gateway.py` (FastMCP, 127.0.0.1:8765), `oauth_as.py` (OAuth 2.1 AS), `gw_admin.py` (owner admin CLI), `setup_mcp_ro.py` (SELECT-only `mcp_ro` role), `root_helper.py` (Phase 5 setuid helper); Phase 4 completion and Phase 5 write/exec tools landed 2026-11-12 (0140647d, a4485753; merged in PR #33, 9cb32306). LAMPY-CR-001 inbox tools landed 2026-12-04 (PR #37 merge 1eeb7d00; descriptor-pinning fix bbb733c6): `inbox_status`/`inbox_read`/`inbox_diagnostics` (read-only), `inbox_ack`/`inbox_send` (write) over the gpt-queue inbox store D13 — 19 tools total. Routes: `/signup`, `/login`, `/logout`, `/api/auth/bootstrap` and the JSON `/api/auth/*` session endpoints, `/` (two-doors Study/Read landing), `/books`, `/book`, `/chapter`, `/verse`, `/word`, `/choice`, `/translations`, `/reading`, `/read` (daily reading with per-user position), `/export`, `/variants`, `/interlinear`, `/api/books`, `/api/chapters`, `/api/verses`, `/api/verse`, `/api/chapter`, `/api/word/<strongs>`, `/api/search`, `/api/search/variants`, `/api/word-options`, `/papyrus-tile.png`.
+Process grounding: 1.0 `ingest_canonical.py`; 4.0 `build_roots*.py` + `build_lexicon.py`; 5.0 `build_ylt_align.py`, `repair_u8_maqqef_kjv.py`, `repair_u8_lexicon.py`, `repair_u9_verse_remap_kjv.py`, `repair_u9_lexicon.py`, and (2026-11-03) `apply_ylt_grammar_repair.py`; 6.0 `assemble_bible.py`; 7.0 `migrate_v2.py`, then the derived-data stage `build_alignment.py`, `build_variants.py`, `apply_morph_corrections.py`, the post-normalization fixes `apply_anomaly_resolutions.py` (129 OSHB-verified fixes, 2026-09-29) and `migrate_variants_merge.py` (word_variants variant_kind merge, 2026-09-30); 8.0 `website/app_v2.py` — the LIVE server since the 2026-09-28 ~17:15 PDT cutover, and since 2026-10-09 a PostgreSQL server: corpus reads from PostgreSQL database `bible` (default `BIBLE_DB=bible`), application data in PostgreSQL database `bible_app` (default `APP_DB=bible_app`), both via psycopg2 (`PG_HOST` default `/tmp`, `PG_USER` default `postgres`); Supervisor programs `bible` (prod, port 5057), `bible-staging` (5058), `bible-debug` (5059) — one `app_v2.py` file, instance differences by environment only (debug shares the prod file); Apache `/bible`→5057; **production changes to `app_v2.py`/`gateway.py` go through `deploy_gate.py` only since 2026-12-18** (the pre-gate single-instance description is superseded). 9.0 `build_variants_kq.py` (Kethiv/Qere, OSHB morphhb WLC), `extract_sp.py` + `build_variants_sp.py` (Samaritan, DT-UCPH/sp Text-Fabric), `extract_dss.py` + `build_variants_dss.py` (Dead Sea Scrolls, ETCBC/dss Text-Fabric, fully attested verses only), `extract_syr.py` + `build_notes_syr.py` (Syriac Peshitta, ETCBC/peshitta Text-Fabric, verse scale only) — all builders write the SQLite build file `bible_v2.db`. 10.0 `export_sync.py` (CSV in PG COPY format from `bible_v2.db` to the PostgreSQL `bible` database). 11.0 `build_nt.py` (TR Greek + KJV NT + YLT NT on the corpus verse grid). 12.0 `build_lxx.py` (LXX books/verses/words + `lxx_crosswalk`; source audit in `LXX_AUDIT_2026-11-03.md`). 13.0 `build_gnt_variants.py` (Byzantine RP and SBLGNT/MorphGNT verse/word sets + `gnt_variants` summary vs TR). 14.0 `build_nt_align.py` (TR bridge: CrossWire KJV→Greek alignment + computed Young's), `build_gntb_bridge.py` (Byzantine bridge), `build_gnts_bridge.py` (SBLGNT bridge); plan and gates in `VARIANT_BRIDGES_PLAN_2026-11-03.md`. 15.0 `export_sync_gnt.py` (Greek/LXX sync to PostgreSQL; the SBLGNT bridge's PG load was Kit-authorized and verified 2026-11-06). 16.0 the embedding vectorizer (auto-processes new verse rows; the store is read by `api_search` in `app_v2.py`). `website/app.py` (the v1 server) is retained in the repo but superseded; the pre-cutover `/bible-v2` staging copy on port 5058 was observed 2026-09-28 — its post-cutover role was not re-verified. Processes 17.0/18.0 (2026-11-09/12): 17.0 is in `website/app_v2.py` — JSON auth endpoints (`/api/auth/bootstrap`, JSON login/signup/logout with CSRF + exact-Origin checks; commits fcc016d5, 42a7396f), the HS256 identity-token issuer (1399e583, 46b5a35b) and Flask translation-ownership enforcement (d8d120df and follow-ons); the word-ID phrase-options endpoint `GET /api/word-options` (1ea4b2ef, `no-store` per 18cd612a) is served by 8.0. 18.0 is `mcp-gateway/` — `gateway.py` (FastMCP, 127.0.0.1:8765), `oauth_as.py` (OAuth 2.1 AS), `gw_admin.py` (owner admin CLI), `setup_mcp_ro.py` (SELECT-only `mcp_ro` role), `root_helper.py` (Phase 5 setuid helper); Phase 4 completion and Phase 5 write/exec tools landed 2026-11-12 (0140647d, a4485753; merged in PR #33, 9cb32306). LAMPY-CR-001 inbox tools landed 2026-12-04 (PR #37 merge 1eeb7d00; descriptor-pinning fix bbb733c6): `inbox_status`/`inbox_read`/`inbox_diagnostics` (read-only), `inbox_ack`/`inbox_send` (write) over the gpt-queue inbox store D16 — 19 tools total at that date (35 at gateway v2.1.0, 2026-12-18). Processes 19.0–23.0 (2026-12-18): 19.0 `deploy_gate.py` (rad-pipeline `tools/`) + `deploy_app.sh` (byte-compile → backup → swap → restart one Supervisor program → health check → auto-rollback); 20.0 Verse Rhythm in `app_v2.py` (taste vector mean liked − 0.5·mean disliked; tables in PG `bible_app`); 21.0 Greek gloss bridge (CLOSED 2026-12-14; chain LXX → Dodson → TBESG, Dodson authoritative, 31 rulings); 22.0 Meqabyan gloss layer (SQLite-only; front lane Kit batches of five, tail lane pace job 60/30 min; book 93 held); 23.0 Tier-1 promotion/ingest (`promote_tier1_book.py`, `ingest_tier1_english.py`; FK gate: no new `kjv_words.strongs` violations over 176,042). Routes: `/signup`, `/login`, `/logout`, `/api/auth/bootstrap` and the JSON `/api/auth/*` session endpoints, `/` (two-doors Study/Read landing), `/books`, `/book`, `/chapter`, `/verse`, `/word`, `/choice`, `/translations`, `/reading`, `/read` (daily reading with per-user position), `/export`, `/variants`, `/interlinear`, `/api/books`, `/api/chapters`, `/api/verses`, `/api/verse`, `/api/chapter`, `/api/word/<strongs>`, `/api/search`, `/api/search/variants`, `/api/word-options`, `/papyrus-tile.png`, `/rhythm`, `POST /rhythm/interval`, `POST /rhythm/feedback`.
 
 ## 3. Entity–relationship diagram (v2 schema + Greek/LXX extension)
 
@@ -653,6 +718,73 @@ erDiagram
     GNTS_BOOKS ||--o{ GNTS_VERSES : contains
     HEBREW_VOWEL_VARIANT_GROUP ||--o{ HEBREW_VOWEL_VARIANT_MEMBER : has_members
     WORDS ||--o{ WORD_VARIANT_EMBEDDINGS : embedded_as
+
+    GNTS_LEMMA_STRONGS {
+        string lemma PK
+        string strongs FK
+    }
+    STRONGS_GLOSS_FALLBACK {
+        string strongs PK
+        string gloss
+        string source_dodson
+    }
+    STRONGS_GLOSS_FALLBACK_TBESG {
+        string strongs PK
+        string gloss
+    }
+    GNTS_LEMMA_GLOSS_RULING {
+        string lemma PK
+        string rendering
+        string ruling
+    }
+    STRONGS_GLOSS_DUAL {
+        string strongs PK
+        string gloss
+    }
+    GNTS_PHRASE_DISPLAY {
+        int id PK
+        string phrase
+        string display
+    }
+    STRONGS_NAME_MEANING {
+        string strongs PK
+        string transliteration
+        string meaning
+    }
+    LXX_ALIGNMENT {
+        int lxx_word_id FK
+        int kjv_word_id FK
+        string method
+    }
+    MEQABYAN_WORDS {
+        int verse_id FK
+        int position
+        string form
+    }
+    MEQABYAN_GLOSS {
+        string form PK
+        int tokens
+        string gloss
+        string route
+        string evidence
+    }
+    VERSE_RHYTHM_SETTINGS {
+        int user_id PK_FK
+        int interval_minutes
+    }
+    VERSE_RHYTHM_FEEDBACK {
+        int user_id FK
+        int verse_id FK
+        string feedback
+    }
+    GNTS_LEMMA_STRONGS }o--|o STRONGS : maps_lemma_to
+    STRONGS ||--o{ STRONGS_GLOSS_FALLBACK : dodson_fallback
+    STRONGS ||--o{ STRONGS_GLOSS_FALLBACK_TBESG : tbesg_fallback
+    VERSES ||--o{ MEQABYAN_WORDS : contains_gez_tokens
+    MEQABYAN_WORDS }o--|| MEQABYAN_GLOSS : glossed_by_form
+    USER_ACCOUNTS ||--|| VERSE_RHYTHM_SETTINGS : sets_rhythm
+    USER_ACCOUNTS ||--o{ VERSE_RHYTHM_FEEDBACK : gives_feedback
+    VERSES ||--o{ VERSE_RHYTHM_FEEDBACK : drawn_in_rhythm
     OAUTH_CLIENT ||--o{ OAUTH_CODE : authorized_by
     OAUTH_CLIENT ||--o{ MCP_ACCESS_TOKEN : issued_to
     OAUTH_CLIENT ||--o{ OAUTH_REFRESH_TOKEN : issued_to
@@ -688,7 +820,7 @@ erDiagram
 
 Notes on the ERD: composite primary keys (`ROOT_FORM`, `ROOT_VOWEL`, `LEXICON` and its children, `GLOSSES`, `WORD_VARIANTS`, `MORPH_VARIANTS`, `STRONGS_COMPONENTS`, `WORD_CHOICE` (translation_id, word_id), `LEMMA_DEFAULT` (translation_id, lemma), `WITNESS_VERSES`, `VERSE_NOTES`) are declared in `schema_v2.sql` or in the `app_v2.py` migration DDL quoted in the Grounding notes; the `PK`/`FK` marks above show membership, not single-column keys. `YLT_VERSES.verse_id` is both PK and FK to `VERSES`. `WORD_CHOICE.choice` is CHECK-constrained 1–255 and sparse: an absent row means choice 0 (2026-10-09, replacing the byte files). The `TRANSLATION }o--o{ WORDS : targets` link is logical, not a declared FK — since 2026-10-09 the corpus lives in the PostgreSQL `bible` database and website data in the PostgreSQL `bible_app` database; the SQLite file `bible_v2.db` remains the build corpus the variant builders write, synced to PostgreSQL by `export_sync.py`. The Greek extension tables (2026-11-04/07) key off the corpus grid: each tradition's verses carry both their own `gnt_verse_id` and the `corpus_verse_id` of the shared `VERSES` row, and each tradition's alignment/rendering tables mirror the TR shape (`gntb_` Byzantine, `gnts_` SBLGNT; SBLGNT words carry `lemma` instead of a Strong's number, per MorphGNT). `LXX_WORDS` attributes beyond the verse link are representative (see Grounding notes). The embedding store is a pgvector table in the PostgreSQL `bible` database, keyed by `verse_id`, written by the vectorizer and read only by `/api/search`.
 
-**Estates (2026-11-12 census).** The diagram spans four estates with different synchronization domains; only the first is governed by `schema_v2.sql`. (1) *Corpus estate* — the 46 corpus tables (SQLite build corpus `bible_v2.db`, synced to the PostgreSQL `bible` database); as of 2026-11-12 `schema_v2.sql` defines all 46. (2) *Authoring estate* — `bible_app` (`APP_USER`, `TRANSLATION`, `WORD_CHOICE`, `OTHER_OPTION`, `LEMMA_DEFAULT`, `READING_POSITION`, `USER_ACCOUNTS`), documented with the BibleApp repository, deliberately outside corpus synchronization. (3) *Embedding estate* — the three pgvector verse stores in PostgreSQL `bible` (YLT written by the pgai vectorizer; the Hebrew and Greek stores written by the language-store builder, Ollama `nomic-embed-text`; provenance spot-test passed 2026-11-12, issue #26). (4) *Frozen shadow estate* — database `bible_hebrew_variant_shadow_20261107`, a 2026-11-07 snapshot whose `HEBREW_VOWEL_VARIANT_GROUP` / `HEBREW_VOWEL_VARIANT_MEMBER` tables back the variant API; its runtime invariants are calibrated to the snapshot, so it is excluded from synchronization by design. **Search estate (2026-11-12).** (5) *Spelling-variant search estate* — PostgreSQL database `bible_search_prod_20261111`: `WORD_VARIANT_EMBEDDINGS` (528,565 rows keyed `(word_id, variant_seq)`, 768-dim `nomic-embed-text` vectors, IVFFlat cosine index) plus search copies of `word_variants`/`words`/`verses`/`books`, read by the Flask app as `bible_search_prod_ro` (SELECT-only) via `BIBLE_VARIANT_SEARCH_DATABASE_URL`; a rollback snapshot `words_merge_rollback_20261112` is retained in the same database. **MCP gateway runtime stores:** the `OAUTH_CLIENT` / `OAUTH_CODE` / `MCP_ACCESS_TOKEN` / `OAUTH_REFRESH_TOKEN` entities above are the gateway's deployment-side runtime stores (file-backed in `/home/mcpgw/secrets/`, mode 0600, tokens stored SHA-256 hashed) — they are NOT corpus tables, are not governed by `schema_v2.sql`, and never enter this repo; their shapes are grounded in `mcp-gateway/README.md` and `mcp-gateway/oauth_as.py` (OBSERVED) with exact serialization INFERRED. **WORD_NOTES disposition:** `WORD_NOTES` appears in no store (corpus, PostgreSQL, or shadow) as of the 2026-11-12 census — it is a planned entity, retained in the diagram as such; the live note apparatus is `VERSE_NOTES` / `WITNESS_VERSES`.
+**Estates (2026-11-12 census).** The diagram spans four estates with different synchronization domains; only the first is governed by `schema_v2.sql`. (1) *Corpus estate* — the 46 corpus tables (SQLite build corpus `bible_v2.db`, synced to the PostgreSQL `bible` database); as of 2026-11-12 `schema_v2.sql` defines all 46. (2) *Authoring estate* — `bible_app` (`APP_USER`, `TRANSLATION`, `WORD_CHOICE`, `OTHER_OPTION`, `LEMMA_DEFAULT`, `READING_POSITION`, `USER_ACCOUNTS`), documented with the BibleApp repository, deliberately outside corpus synchronization. (3) *Embedding estate* — the three pgvector verse stores in PostgreSQL `bible` (YLT written by the pgai vectorizer; the Hebrew and Greek stores written by the language-store builder, Ollama `nomic-embed-text`; provenance spot-test passed 2026-11-12, issue #26). (4) *Frozen shadow estate* — database `bible_hebrew_variant_shadow_20261107`, a 2026-11-07 snapshot whose `HEBREW_VOWEL_VARIANT_GROUP` / `HEBREW_VOWEL_VARIANT_MEMBER` tables back the variant API; its runtime invariants are calibrated to the snapshot, so it is excluded from synchronization by design. **Search estate (2026-11-12).** (5) *Spelling-variant search estate* — PostgreSQL database `bible_search_prod_20261111`: `WORD_VARIANT_EMBEDDINGS` (528,565 rows keyed `(word_id, variant_seq)`, 768-dim `nomic-embed-text` vectors, IVFFlat cosine index) plus search copies of `word_variants`/`words`/`verses`/`books`, read by the Flask app as `bible_search_prod_ro` (SELECT-only) via `BIBLE_VARIANT_SEARCH_DATABASE_URL`; a rollback snapshot `words_merge_rollback_20261112` is retained in the same database. **MCP gateway runtime stores:** the `OAUTH_CLIENT` / `OAUTH_CODE` / `MCP_ACCESS_TOKEN` / `OAUTH_REFRESH_TOKEN` entities above are the gateway's deployment-side runtime stores (file-backed in `/home/mcpgw/secrets/`, mode 0600, tokens stored SHA-256 hashed) — they are NOT corpus tables, are not governed by `schema_v2.sql`, and never enter this repo; their shapes are grounded in `mcp-gateway/README.md` and `mcp-gateway/oauth_as.py` (OBSERVED) with exact serialization INFERRED. **Gloss estates (2026-12-18).** (6) *Greek gloss bridge estate* — `GNTS_LEMMA_STRONGS` (5,461 rows), `STRONGS_GLOSS_FALLBACK` (Dodson, 5,408), `STRONGS_GLOSS_FALLBACK_TBESG` (82), `GNTS_LEMMA_GLOSS_RULING` (31 Kit rulings), `STRONGS_GLOSS_DUAL` (1), `GNTS_PHRASE_DISPLAY` (10), `STRONGS_NAME_MEANING`; bridge **CLOSED 2026-12-14, 5,461/5,461 lemmas, 137,554/137,554 tokens**; SBLGNT bridge verified row-identical in PG. (7) *Meqabyan gloss estate* — `MEQABYAN_WORDS` (22,294 tokens) / `MEQABYAN_GLOSS` (9,276 forms; 4,884 forms / 13,796 tokens glossed, 4,392 / 8,498 residue at SAD time), **SQLite-only, never shipped to PG**; book 93 held whole. (8) *Verse Rhythm* — settings/feedback tables in PG `bible_app`, created idempotently by `app_v2.py`. **Freshness:** PG `bible` is AHEAD of SQLite for the corpus; deployed-copy freshness is OPEN (SAD OPEN-3) — no parity claim is made. **WORD_NOTES disposition:** `WORD_NOTES` appears in no store (corpus, PostgreSQL, or shadow) as of the 2026-11-12 census — it is a planned entity, retained in the diagram as such; the live note apparatus is `VERSE_NOTES` / `WITNESS_VERSES`.
 
 ## Grounding notes
 
